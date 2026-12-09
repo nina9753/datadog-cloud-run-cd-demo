@@ -1,4 +1,4 @@
-FROM gcr.io/datadoghq/serverless-init@sha256:d741777c3f11ef4c0e59eb4200316789183bf2eb24b970684104f0a17cb30d5a AS datadog-init
+FROM gcr.io/datadoghq/serverless-init@sha256:432ecf7d02a2a110b5335f0e78dabba701fd33510f42a8fc8e9e24ab35ff7243 AS datadog-init
 
 FROM python:3.12-slim
 

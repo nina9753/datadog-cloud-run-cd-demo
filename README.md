@@ -65,3 +65,7 @@ After an instrumented revision deploys, verify that:
 5. The next integration crawl links the Cloud Run resource back to the Cloud Build trigger and GitHub repository.
 
 The complete one-time connection procedure, trigger configuration, Secret Manager setup, verification checklist, and automation inputs are documented in [the staging setup guide](docs/staging-setup.md).
+
+## Kubernetes Agent test drive
+
+The separate [Kubernetes staging guide](docs/kubernetes-staging.md) describes a disposable GKE Autopilot cluster with the Datadog Agent installed from a versioned Helm configuration. It is intended for Fleet's Kubernetes upgrade preview and Bits Maintenance cluster enrollment; it does not change the Cloud Run deployment.

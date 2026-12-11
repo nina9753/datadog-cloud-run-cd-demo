@@ -1,0 +1,56 @@
+# Baseline for a staging GKE Autopilot cluster. Keep the Agent image tag pinned
+# so Fleet can propose an explicit version change through the Kubernetes flow.
+datadog:
+  apiKeyExistingSecret: datadog-agent
+  site: datad0g.com
+  clusterName: bits-agent-staging
+  tags:
+    - env:staging
+    - test:bits-fleet-agent
+    - source_repository:github.com/nina9753/datadog-cloud-run-cd-demo
+  kubelet:
+    useApiServer: true
+  kubeStateMetricsCore:
+    enabled: true
+  orchestratorExplorer:
+    enabled: true
+
+remoteConfiguration:
+  enabled: true
+
+agents:
+  image:
+    tag: "7.85.4"
+  containers:
+    agent:
+      resources:
+        requests:
+          cpu: 200m
+          memory: 256Mi
+        limits:
+          cpu: 500m
+          memory: 512Mi
+    traceAgent:
+      resources:
+        requests:
+          cpu: 100m
+          memory: 200Mi
+        limits:
+          cpu: 500m
+          memory: 512Mi
+    processAgent:
+      resources:
+        requests:
+          cpu: 100m
+          memory: 200Mi
+        limits:
+          cpu: 500m
+          memory: 512Mi
+
+clusterAgent:
+  image:
+    tag: "7.85.4"
+
+providers:
+  gke:
+    autopilot: true

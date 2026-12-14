@@ -227,3 +227,93 @@ The automation should be idempotent and apply these phases independently:
 9. Report drift without deleting or replacing unrelated resources.
 
 Never automate API-key retrieval into logs, prompts, shell history, Git commits, Cloud Build substitutions, or plain Cloud Run environment values.
+
+## 9. Serverless maintenance prototype (read-only)
+
+The repository now includes a staging-only harness that makes the proposed
+Bits Maintenance lifecycle visible without mutating any external system:
+
+```shell
+artifacts_dir="$(mktemp -d)"
+./scripts/serverless-maintenance-prototype.sh \
+  datadog-serverless-gcp-demo europe-west1 datadog-cloud-run-cd-demo-git \
+  --output-dir "$artifacts_dir"
+```
+
+The harness writes five JSON artifacts:
+
+1. `enrollment.json` derives a stable Cloud Run resource ID and records a
+   simulated enrollment. The real Atom persistence point would be a dedicated
+   cloud-resource enrollment record keyed by organization and this ID.
+2. `inventory.json` records the ready revision, immutable image digest, runtime
+   `DD_GIT_*` metadata, and the pinned `serverless-init` digest from the
+   Dockerfile. It also records whether the two serverless-init evidence flags
+   are enabled.
+3. `plan.json` is an admitted dry-run plan. It names the existing GitHub →
+   Cloud Build → Cloud Run path, but explicitly creates no pull request and
+   performs no merge or traffic change.
+4. `verification.json` checks readiness, effective traffic, provenance
+   consistency, and Cloud Logging visibility. Datadog trace/log queries remain
+   explicit follow-up gates rather than being guessed from configuration.
+5. `summary.json` combines the four records for attaching to a review or a
+   future video walkthrough.
+
+After exercising the authenticated service with `scripts/smoke-test.sh`, the
+Datadog-side gates can be checked without exposing credentials:
+
+```shell
+dd-auth --domain dd.datad0g.com --force-app-key --actions-api -- \
+  pup --agent logs query \
+  --query='service:datadog-cloud-run-cd-demo' --from=30m --limit=5
+```
+
+For spans, use the read-only Search Spans endpoint through `dd-auth`:
+
+```shell
+dd-auth --domain dd.datad0g.com --force-app-key --actions-api -- bash -c '
+  curl --fail --silent --show-error -X POST \
+    "https://api.${DD_SITE}/api/v2/spans/events/search" \
+    -H "DD-API-KEY: $DD_API_KEY" \
+    -H "DD-APPLICATION-KEY: $DD_APP_KEY" \
+    -H "Content-Type: application/json" \
+    --data-binary '\''{"data":{"type":"search_request","attributes":{"filter":{"query":"service:datadog-cloud-run-cd-demo","from":"now-2h","to":"now"},"page":{"limit":5}}}}'\''
+'
+```
+
+In the current run these checks returned five Datadog logs and five spans for
+the service. They are from the traffic-bearing `rc1027demologs-0` revision,
+not the latest ready revision, which is why the harness leaves the traffic
+gate blocked and does not attempt a deployment.
+
+## 10. Where the Kubernetes implementation lives
+
+The Kubernetes flow is implemented in `dd-source`'s Atom services, not in the
+Bits Maintenance Web UI alone. The relevant path traced from the staging
+backend source is:
+
+| Concern | Source location | Role |
+|---|---|---|
+| Cluster discovery | `domains/atom/libs/go/ueg/client.go` | Reads the UEG/cluster inventory feed. |
+| Enrollment API | `domains/atom/apps/apis/atom-api/main.go` and `handlers/enrollment_handlers.go` | Accepts enrollment and persists the enrolled cluster. |
+| Inventory kickoff | `domains/atom/apps/apis/atom-inventory-collector/worker/workflow_scan_inventory.go` | Starts the scan after enrollment. |
+| Inventory snapshot | `.../worker/activity_snapshot_batch.go` | Writes cluster, workload, installation, and scan snapshots. |
+| Campaign execution | `domains/atom/apps/apis/atom-execution/worker/workflow_create_pull_request.go` | Creates the Bits Code session/PR workflow. |
+| Merge wait | `.../activity_check_pull_request_merged.go` and `workflow_wait_for_merge.go` | Stops advancement until the PR is merged. |
+| Serverless inventory reader | `domains/atom/libs/go/ueg/serverless.go` | Reads `serverless_init_agent` evidence for Fleet/serverless views. |
+| Fleet query | `domains/fleet-automation/shared/libs/fleetquerier/serverless_agent_queries.go` | Queries `udm.all.serverless_init_agent`. |
+
+The current staging backend exposes the Kubernetes enrollment path. The
+serverless evidence route traced locally (`POST /api/unstable/atom/serverless/init-evidence`) is not deployed in the staging
+org yet (the live route returned 404), so this branch deliberately simulates
+the enrollment record and keeps the plan read-only. That is the smallest safe
+prototype boundary: reuse the existing Cloud Run metadata and serverless-init
+reader, then add a dedicated Cloud Run enrollment record and a persisted,
+deterministic plan before wiring Bits Code PR creation.
+
+This is intentionally not a Bits campaign yet. A production implementation
+would persist enrollment and inventory in Atom, create a deterministic plan,
+open a Bits Code session for a repository patch, wait for review/merge, and
+then verify the new Cloud Run revision, commit/image digest, intended traffic,
+traces, and logs before advancing. The current Cloud Build trigger deploys only
+`main`, so a prototype pull request is review-only until a separate staging
+trigger or an explicit merge is authorized.
